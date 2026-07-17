@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NotaFlow - Automação Fiscal Inteligente</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Alpine.js -->
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- HTML2PDF e HTML2CANVAS -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body x-data="notaFlowApp()" class="font-sans antialiased min-h-screen flex flex-col md:flex-row overflow-x-hidden">
+
+    <!-- TOASTS FLOATING CONTAINER -->
+    <div class="fixed bottom-5 right-5 z-50 flex flex-col gap-3 max-w-sm w-full">
+        <template x-for="toast in toasts" :key="toast.id">
+            <div x-transition:enter="transition ease-out duration-300"
+                 x-transition:enter-start="opacity-0 transform translate-y-2"
+                 x-transition:enter-end="opacity-100 transform translate-y-0"
+                 x-transition:leave="transition ease-in duration-200"
+                 x-transition:leave-start="opacity-100 transform translate-y-0"
+                 x-transition:leave-end="opacity-0 transform translate-y-2"
+                 :class="toast.type === 'success' ? 'bg-zinc-950 border-emerald-500/30 text-emerald-400' : 'bg-zinc-950 border-zinc-800 text-zinc-300'"
+                 class="p-4 rounded-xl border shadow-2xl flex items-center gap-3">
+                <i class="fa-solid" :class="toast.type === 'success' ? 'fa-circle-check text-emerald-400' : 'fa-circle-info text-zinc-400'"></i>
+                <div class="text-xs font-semibold flex-grow" x-text="toast.message"></div>
+                <button @click="removeToast(toast.id)" class="text-zinc-500 hover:text-white transition-all">
+                    <i class="fa-solid fa-xmark text-xs"></i>
+                </button>
+            </div>
+        </template>
+    </div>
+
+    <!-- SIDEBAR -->
+    <aside class="w-full md:w-64 bg-zinc-950 border-b md:border-b-0 md:border-r border-zinc-800 flex flex-col justify-between p-6 shrink-0">
+        <div>
+            <!-- LOGO -->
+            <div class="flex items-center gap-3 mb-8">
+                <div class="w-8 h-8 rounded-lg bg-white flex items-center justify-center text-zinc-950 font-bold text-lg shadow-sm">
+                    N
+                </div>
+                <div>
+                    <h1 class="font-bold text-base leading-none">NotaFlow</h1>
+                    <span class="text-xs text-zinc-400">Automação de NFSe</span>
+                </div>
+            </div>
+
+            <!-- NAVIGATION -->
+            <nav class="space-y-1">
+                <button @click="activeTab = 'dashboard'" 
+                        :class="activeTab === 'dashboard' ? 'bg-zinc-900 text-white border-zinc-700' : 'text-zinc-400 hover:bg-zinc-900 hover:text-white border-transparent'"
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium border transition-all">
+                    <i class="fa-solid fa-chart-pie w-5 text-center"></i>
+                    Dashboard
+                </button>
+                <button @click="activeTab = 'notas'" 
+                        :class="activeTab === 'notas' ? 'bg-zinc-900 text-white border-zinc-700' : 'text-zinc-400 hover:bg-zinc-900 hover:text-white border-transparent'"
+                        class="w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-medium border transition-all">
+                    <span class="flex items-center gap-3">
+                        <i class="fa-solid fa-file-invoice-dollar w-5 text-center"></i>
+                        Notas Emitidas
+                    </span>
+                    <span class="bg-zinc-800 text-zinc-300 text-xs px-2 py-0.5 rounded-full" x-text="filteredNotas().length"></span>
+                </button>
+                <button @click="activeTab = 'conexoes'" 
+                        :class="activeTab === 'conexoes' ? 'bg-zinc-900 text-white border-zinc-700' : 'text-zinc-400 hover:bg-zinc-900 hover:text-white border-transparent'"
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium border transition-all">
+                    <i class="fa-solid fa-plug w-5 text-center"></i>
+                    Conexões / API
+                </button>
+                <button @click="activeTab = 'configuracoes'" 
+                        :class="activeTab === 'configuracoes' ? 'bg-zinc-900 text-white border-zinc-700' : 'text-zinc-400 hover:bg-zinc-900 hover:text-white border-transparent'"
+                        class="w-full flex items-center gap-3 px-4 py-3 rounded-lg text-sm font-medium border transition-all">
+                    <i class="fa-solid fa-gears w-5 text-center"></i>
+                    Configurações Fiscais
+                </button>
+            </nav>
+        </div>
+
+        <!-- USER PROFILE & PLAN -->
+        <div class="mt-8 border-t border-zinc-800 pt-6">
+            <div class="bg-zinc-900/50 border border-zinc-800 p-4 rounded-xl mb-4">
+                <div class="flex justify-between items-center mb-2">
+                    <span class="text-xs text-zinc-400">Plano Atual</span>
+                    <span class="text-[10px] bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded-full font-semibold border border-emerald-500/20">Ativo</span>
+                </div>
+                <h4 class="font-bold text-sm text-white">Plano Starter</h4>
+                <p class="text-xs text-zinc-400 mt-1"><span x-text="notas.length"></span> de 50 notas/mês</p>
+                <div class="w-full bg-zinc-800 h-1.5 rounded-full mt-2 overflow-hidden">
+                    <div class="bg-white h-full" :style="`width: ${(notas.length / 50) * 100}%`"></div>
+                </div>
+            </div>
+            <div class="flex items-center gap-3">
+                <div class="w-9 h-9 rounded-full bg-gradient-to-tr from-zinc-700 to-zinc-400 flex items-center justify-center text-zinc-950 font-bold text-sm">
+                    AG
+                </div>
+                <div>
+                    <h4 class="font-semibold text-sm text-white">Agência Vitória</h4>
+                    <p class="text-xs text-zinc-400">Cariacica, ES</p>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- MAIN CONTENT AREA -->
+    <main class="flex-grow flex flex-col min-w-0">
+        <!-- HEADER -->
+        <header class="border-b border-zinc-800 bg-zinc-950/50 backdrop-blur px-8 py-5 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 shrink-0">
+            <div>
+                <h2 class="text-xl font-bold tracking-tight text-white" x-text="getTabTitle()"></h2>
+                <p class="text-sm text-zinc-400" x-text="getTabSubtitle()"></p>
+            </div>
+            
+            <button @click="startSimulation()" 
+                    :disabled="simulating"
+                    class="bg-white hover:bg-zinc-200 text-zinc-950 px-4 py-2 rounded-lg text-sm font-semibold flex items-center gap-2 shadow-sm transition-all disabled:opacity-50">
+                <i class="fa-solid fa-play" :class="simulating ? 'hidden' : 'animate-pulse'"></i>
+                <i class="fa-solid fa-circle-notch animate-spin" x-show="simulating"></i>
+                <span x-text="simulating ? 'Simulando Emissão...' : 'Simular Pagamento Pix'"></span>
+            </button>
+        </header>
+
+        <!-- DASHBOARD TAB -->
+        <div x-show="activeTab === 'dashboard'" class="p-8 space-y-8 flex-grow overflow-y-auto">
+            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-5">
+                    <span class="text-xs text-zinc-400 font-medium">Faturamento Processado</span>
+                    <h3 class="text-2xl font-bold mt-2 font-mono text-white" x-text="formatCurrency(totalFaturado)"></h3>
+                    <p class="text-xs text-emerald-400 mt-1"><i class="fa-solid fa-arrow-up mr-1"></i> +12% este mês</p>
+                </div>
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-5">
+                    <span class="text-xs text-zinc-400 font-medium">Notas Emitidas</span>
+                    <h3 class="text-2xl font-bold mt-2 font-mono text-white" x-text="notas.length"></h3>
+                    <p class="text-xs text-zinc-400 mt-1">Nenhum atraso</p>
+                </div>
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-5">
+                    <span class="text-xs text-zinc-400 font-medium">Taxa de Sucesso</span>
+                    <h3 class="text-2xl font-bold mt-2 font-mono text-emerald-400">100%</h3>
+                    <p class="text-xs text-zinc-400 mt-1">Conexão Prefeitura estável</p>
+                </div>
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-5">
+                    <span class="text-xs text-zinc-400 font-medium">Tempo Economizado</span>
+                    <h3 class="text-2xl font-bold mt-2 font-mono text-indigo-400" x-text="`${(notas.length * 15 / 60).toFixed(1)}h`"></h3>
+                    <p class="text-xs text-zinc-400 mt-1">Baseado em 15min/nota manual</p>
+                </div>
+            </div>
+
+            <!-- SIMULATOR LOG GRAPHIC TERMINAL -->
+            <div x-show="simulating || showSimulationLogs" class="bg-zinc-950 border border-zinc-800 rounded-xl p-6 relative overflow-hidden transition-all">
+                <div class="absolute top-0 left-0 h-1 bg-white transition-all duration-300" :style="`width: ${simulationProgress}%`"></div>
+                <div class="flex justify-between items-center mb-4">
+                    <span class="text-xs font-semibold text-white tracking-widest uppercase flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500" :class="simulating ? 'animate-ping' : ''"></span>
+                        Monitor de Eventos (Tempo Real)
+                    </span>
+                    <button @click="showSimulationLogs = false" class="text-zinc-500 hover:text-white text-xs">Ocultar</button>
+                </div>
+                <div class="bg-zinc-900 rounded-lg p-4 font-mono text-xs text-zinc-300 space-y-2 max-h-48 overflow-y-auto">
+                    <template x-for="log in simulationLogs">
+                        <div class="flex items-start gap-2">
+                            <span class="text-zinc-500" x-text="log.time"></span>
+                            <span :class="log.type === 'error' ? 'text-red-400' : log.type === 'success' ? 'text-emerald-400' : 'text-zinc-300'" x-text="log.text"></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+
+            <!-- RECENT TRANSACTIONS TABLE -->
+            <div class="bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden">
+                <div class="px-6 py-5 border-b border-zinc-800 flex justify-between items-center">
+                    <h3 class="font-bold text-sm text-white">Últimas Atividades Fiscais</h3>
+                    <button @click="activeTab = 'notas'" class="text-xs text-zinc-400 hover:text-white flex items-center gap-1">Ver todas <i class="fa-solid fa-arrow-right"></i></button>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-zinc-900/50 text-zinc-400 text-xs border-b border-zinc-800">
+                                <th class="px-6 py-3 font-semibold">Cliente</th>
+                                <th class="px-6 py-3 font-semibold">Prefeitura</th>
+                                <th class="px-6 py-3 font-semibold">Valor</th>
+                                <th class="px-6 py-3 font-semibold">Status Pagamento</th>
+                                <th class="px-6 py-3 font-semibold">Nota Fiscal</th>
+                                <th class="px-6 py-3 font-semibold text-right">Data</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-800/50 text-sm">
+                            <template x-for="nota in notas.slice(0, 5)" :key="nota.numero">
+                                <tr class="hover:bg-zinc-900/30 transition-colors">
+                                    <td class="px-6 py-4">
+                                        <div class="font-semibold text-white" x-text="nota.cliente"></div>
+                                        <div class="text-xs text-zinc-400" x-text="nota.doc"></div>
+                                    </td>
+                                    <td class="px-6 py-4 text-zinc-300">
+                                        <span class="flex items-center gap-1.5">
+                                            <span class="w-1.5 h-1.5 rounded-full bg-zinc-400"></span>
+                                            <span x-text="nota.prefeitura"></span>
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 font-mono font-medium text-white" x-text="formatCurrency(nota.valor)"></td>
+                                    <td class="px-6 py-4">
+                                        <span class="bg-emerald-500/10 text-emerald-400 text-xs px-2.5 py-1 rounded-full border border-emerald-500/20 font-medium">
+                                            Recebido Pix
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <span class="flex items-center gap-2">
+                                            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                                            <span class="text-zinc-300 font-mono" x-text="`NFSe #${nota.numero}`"></span>
+                                        </span>
+                                    </td>
+                                    <td class="px-6 py-4 text-right text-zinc-400 font-mono text-xs" x-text="nota.data"></td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- NOTAS FISCAIS TAB -->
+        <div x-show="activeTab === 'notas'" class="p-8 space-y-6 flex-grow overflow-y-auto">
+            <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-6 flex flex-col md:flex-row gap-4 justify-between items-center">
+                <div class="relative w-full md:w-96">
+                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-zinc-500">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                    </span>
+                    <input type="text" 
+                           x-model="searchQuery" 
+                           placeholder="Filtrar por nome, CNPJ ou número..." 
+                           class="w-full bg-zinc-900 border border-zinc-800 rounded-lg py-2 pl-10 pr-4 text-sm text-white placeholder-zinc-500 focus:outline-none focus:ring-1 focus:ring-white transition-all">
+                </div>
+                <div class="flex gap-2 w-full md:w-auto">
+                    <select x-model="selectedCity" 
+                            class="bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-sm text-zinc-300 focus:outline-none focus:ring-1 focus:ring-white">
+                        <option value="Todas">Prefeituras (Todas)</option>
+                        <option value="Vitória - ES">Vitória - ES</option>
+                        <option value="Vila Velha - ES">Vila Velha - ES</option>
+                        <option value="Serra - ES">Serra - ES</option>
+                        <option value="Cariacica - ES">Cariacica - ES</option>
+                    </select>
+                    <button @click="exportXMLs()" class="bg-zinc-900 border border-zinc-800 hover:bg-zinc-800 text-white px-4 py-2 rounded-lg text-sm flex items-center gap-2 transition-all">
+                        <i class="fa-solid fa-download"></i> Exportar XMLs
+                    </button>
+                </div>
+            </div>
+
+            <div x-show="filteredNotas().length === 0" class="bg-zinc-950 border border-zinc-800 rounded-xl p-12 text-center">
+                <i class="fa-solid fa-file-excel text-zinc-600 text-3xl mb-3 block"></i>
+                <h4 class="text-white font-semibold text-sm">Nenhuma nota encontrada</h4>
+                <p class="text-xs text-zinc-500 mt-1">Refine seus critérios de busca ou redefina o filtro de cidade.</p>
+            </div>
+
+            <div x-show="filteredNotas().length > 0" class="bg-zinc-950 border border-zinc-800 rounded-xl overflow-hidden">
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-zinc-900/50 text-zinc-400 text-xs border-b border-zinc-800">
+                                <th class="px-6 py-3 font-semibold">Número / RPS</th>
+                                <th class="px-6 py-3 font-semibold">Tomador (Cliente)</th>
+                                <th class="px-6 py-3 font-semibold">Cidade</th>
+                                <th class="px-6 py-3 font-semibold">Serviço / Alíquota</th>
+                                <th class="px-6 py-3 font-semibold">Valor Bruto</th>
+                                <th class="px-6 py-3 font-semibold">Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-zinc-800/50 text-sm">
+                            <template x-for="nota in filteredNotas()" :key="nota.numero">
+                                <tr class="hover:bg-zinc-900/30 transition-colors">
+                                    <td class="px-6 py-4">
+                                        <div class="font-mono font-semibold text-white" x-text="`NFSe #${nota.numero}`"></div>
+                                        <div class="text-xs text-zinc-500" x-text="`RPS: ${nota.numero + 1204}`"></div>
+                                    </td>
+                                    <td class="px-6 py-4">
+                                        <div class="font-semibold text-white" x-text="nota.cliente"></div>
+                                        <div class="text-xs text-zinc-400" x-text="nota.doc"></div>
+                                    </td>
+                                    <td class="px-6 py-4 text-zinc-300" x-text="nota.prefeitura"></td>
+                                    <td class="px-6 py-4">
+                                        <div class="text-white">Marketing Digital</div>
+                                        <div class="text-xs text-zinc-400" x-text="`Cod. ${fiscalSettings.codigoServico} • ISS: ${fiscalSettings.aliquotaIss}`"></div>
+                                    </td>
+                                    <td class="px-6 py-4 font-mono font-medium text-white" x-text="formatCurrency(nota.valor)"></td>
+                                    <td class="px-6 py-4">
+                                        <div class="flex gap-2">
+                                            <button @click="openDocModal(nota, 'pdf')" class="text-xs bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white px-2.5 py-1 rounded transition-all">
+                                                <i class="fa-regular fa-file-pdf mr-1"></i> PDF
+                                            </button>
+                                            <button @click="openDocModal(nota, 'xml')" class="text-xs bg-zinc-900 border border-zinc-800 text-zinc-300 hover:text-white px-2.5 py-1 rounded transition-all">
+                                                <i class="fa-regular fa-file-code mr-1"></i> XML
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </template>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- CONNECTIONS TAB -->
+        <div x-show="activeTab === 'conexoes'" class="p-8 space-y-8 flex-grow overflow-y-auto">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-6 space-y-6">
+                    <div>
+                        <h3 class="font-bold text-base text-white">Portas de Entrada de Cobrança</h3>
+                        <p class="text-xs text-zinc-400 mt-1">Defina quais canais enviam pagamentos para o NotaFlow emitir a nota.</p>
+                    </div>
+
+                    <div class="space-y-4">
+                        <div class="flex justify-between items-center p-4 bg-zinc-900 rounded-lg border border-zinc-800">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-blue-600 rounded-lg flex items-center justify-center font-bold text-white text-sm">
+                                    AS
+                                </div>
+                                <div>
+                                    <h4 class="font-semibold text-sm text-white">Asaas Gateway</h4>
+                                    <p class="text-xs text-zinc-400">Receba por Pix/Boleto de forma integrada.</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full" :class="integrations.asaas ? 'bg-emerald-500' : 'bg-zinc-600'"></span>
+                                <span class="text-xs font-semibold mr-2" :class="integrations.asaas ? 'text-emerald-400' : 'text-zinc-500'" x-text="integrations.asaas ? 'Conectado' : 'Inativo'"></span>
+                                <button @click="toggleIntegration('asaas')" class="text-xs bg-zinc-800 text-zinc-300 px-3 py-1.5 rounded hover:bg-zinc-700 transition-colors" x-text="integrations.asaas ? 'Desativar' : 'Ativar'"></button>
+                            </div>
+                        </div>
+
+                        <div class="flex justify-between items-center p-4 bg-zinc-900 rounded-lg border border-zinc-800">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-sky-500 rounded-lg flex items-center justify-center font-bold text-white text-sm">
+                                    MP
+                                </div>
+                                <div>
+                                    <h4 class="font-semibold text-sm text-white">Mercado Pago</h4>
+                                    <p class="text-xs text-zinc-400">Emita de pagamentos gerados por links do MP.</p>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <span class="w-2 h-2 rounded-full" :class="integrations.mercadopago ? 'bg-emerald-500' : 'bg-zinc-600'"></span>
+                                <span class="text-xs font-semibold mr-2" :class="integrations.mercadopago ? 'text-emerald-400' : 'text-zinc-500'" x-text="integrations.mercadopago ? 'Conectado' : 'Inativo'"></span>
+                                <button @click="toggleIntegration('mercadopago')" class="text-xs bg-zinc-800 text-zinc-300 px-3 py-1.5 rounded hover:bg-zinc-700 transition-colors" x-text="integrations.mercadopago ? 'Desativar' : 'Ativar'"></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="pt-4 border-t border-zinc-800 space-y-2">
+                        <label class="text-xs text-zinc-400 font-semibold uppercase tracking-wider block">Seu Webhook Endpoint Pessoal</label>
+                        <div class="flex gap-2">
+                            <input type="text" readonly value="https://api.notaflow.com/v1/webhooks/a87f23c9" class="bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-xs font-mono text-zinc-400 flex-grow focus:outline-none">
+                            <button @click="copyWebhook()" class="bg-zinc-800 hover:bg-zinc-700 text-white px-3 rounded text-xs transition-colors">Copiar</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-6 space-y-6">
+                    <div>
+                        <h3 class="font-bold text-base text-white">Portas de Saída (Entrega da Nota)</h3>
+                        <p class="text-xs text-zinc-400 mt-1">Escolha por onde o cliente receberá a nota finalizada automaticamente.</p>
+                    </div>
+
+                    <div class="space-y-4">
+                        <div class="p-4 bg-zinc-900 rounded-lg border border-zinc-800 space-y-3">
+                            <div class="flex justify-between items-center">
+                                <div class="flex items-center gap-3">
+                                    <div class="w-10 h-10 bg-emerald-600 rounded-lg flex items-center justify-center text-white text-lg">
+                                        <i class="fa-brands fa-whatsapp"></i>
+                                    </div>
+                                    <div>
+                                        <h4 class="font-semibold text-sm text-white">WhatsApp Direct</h4>
+                                        <p class="text-xs text-zinc-400">Entrega do PDF direto no celular do cliente.</p>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    <span class="w-2 h-2 rounded-full" :class="integrations.whatsapp ? 'bg-emerald-500' : 'bg-zinc-600'"></span>
+                                    <span class="text-xs font-semibold" :class="integrations.whatsapp ? 'text-emerald-400' : 'text-zinc-500'" x-text="integrations.whatsapp ? 'Ativo' : 'Inativo'"></span>
+                                    <button @click="toggleIntegration('whatsapp')" class="text-xs bg-zinc-800 text-zinc-300 px-3 py-1.5 rounded hover:bg-zinc-700 transition-colors ml-2" x-text="integrations.whatsapp ? 'Desativar' : 'Ativar'"></button>
+                                </div>
+                            </div>
+                            <div class="bg-zinc-950 p-3 rounded border border-zinc-800 text-xs font-mono text-zinc-400">
+                                "Olá *[Cliente]*, seu pagamento de *[Valor]* foi recebido. Aqui está a sua nota emitida pela Prefeitura de *[Prefeitura]*: [Link_PDF]"
+                            </div>
+                        </div>
+
+                        <div class="flex justify-between items-center p-4 bg-zinc-900 rounded-lg border border-zinc-800">
+                            <div class="flex items-center gap-3">
+                                <div class="w-10 h-10 bg-zinc-800 rounded-lg flex items-center justify-center text-zinc-300 text-lg">
+                                    <i class="fa-regular fa-envelope"></i>
+                                </div>
+                                <div>
+                                    <h4 class="font-semibold text-sm text-white">E-mail Corporativo</h4>
+                                    <p class="text-xs text-zinc-400">Envio automático no e-mail cadastrado.</p>
+                                </div>
+                            </div>
+                            <span class="text-xs text-zinc-500 font-semibold mr-2">Padrão Ativo</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- CONFIGURAÇÕES FISCAIS TAB -->
+        <div x-show="activeTab === 'configuracoes'" class="p-8 space-y-8 flex-grow overflow-y-auto">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-6 space-y-6 md:col-span-2">
+                    <h3 class="font-bold text-base text-white">Dados da Empresa e Regras de ISS</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="text-xs text-zinc-400 font-semibold mb-2 block">Cidade de Emissão (Prefeitura)</label>
+                            <select x-model="fiscalSettings.cidade" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white">
+                                <option value="Vitória - ES">Vitória - ES (ISISS)</option>
+                                <option value="Vila Velha - ES">Vila Velha - ES (SmarAPD)</option>
+                                <option value="Cariacica - ES">Cariacica - ES (WebISS)</option>
+                                <option value="Serra - ES">Serra - ES (Cloud.El)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="text-xs text-zinc-400 font-semibold mb-2 block">CNAE Principal</label>
+                            <input type="text" x-model="fiscalSettings.cnae" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white">
+                        </div>
+                        <div>
+                            <label class="text-xs text-zinc-400 font-semibold mb-2 block">Código de Serviço (Lei 116)</label>
+                            <input type="text" x-model="fiscalSettings.codigoServico" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white">
+                        </div>
+                        <div>
+                            <label class="text-xs text-zinc-400 font-semibold mb-2 block">Alíquota de ISS Municipal (%)</label>
+                            <input type="text" x-model="fiscalSettings.aliquotaIss" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white">
+                        </div>
+                    </div>
+                    <div class="pt-4 border-t border-zinc-800 flex justify-end">
+                        <button @click="saveFiscalSettings()" class="bg-white hover:bg-zinc-200 text-zinc-950 px-4 py-2 rounded-lg text-sm font-semibold transition-all">
+                            Salvar Alterações
+                        </button>
+                    </div>
+                </div>
+
+                <div class="bg-zinc-950 border border-zinc-800 rounded-xl p-6 flex flex-col justify-between">
+                    <div class="space-y-4">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                            <h3 class="font-bold text-base text-white">Certificado A1</h3>
+                        </div>
+                        <p class="text-xs text-zinc-400">Necessário para assinar digitalmente cada lote de RPS transmitido.</p>
+                        
+                        <div class="p-3 bg-zinc-900 rounded-lg border border-zinc-800 flex items-center gap-3">
+                            <div class="text-indigo-400 text-lg">
+                                <i class="fa-solid fa-file-shield"></i>
+                            </div>
+                            <div class="min-w-0 flex-grow">
+                                <p class="text-xs text-white font-mono truncate" x-text="certificateName"></p>
+                                <p class="text-[10px] text-zinc-500">Expira em: 23/11/2026</p>
+                            </div>
+                        </div>
+
+                        <div @click="triggerCertUpload()" class="border border-dashed border-zinc-800 rounded-lg p-6 text-center hover:bg-zinc-900/35 cursor-pointer transition-all">
+                            <i class="fa-solid fa-cloud-arrow-up text-zinc-500 text-xl mb-2"></i>
+                            <p class="text-xs text-zinc-300 font-semibold">Substituir Certificado</p>
+                            <p class="text-[10px] text-zinc-500 mt-1">Formato .pfx ou .p12 (Max 5MB)</p>
+                            <input type="file" id="cert-upload" class="hidden" accept=".pfx,.p12" @change="handleCertFile">
+                        </div>
+
+                        <div>
+                            <label class="text-xs text-zinc-400 font-semibold mb-1 block">Senha do Certificado</label>
+                            <input type="password" x-model="certificatePassword" class="w-full bg-zinc-900 border border-zinc-800 rounded-lg py-2 px-3 text-sm text-white focus:outline-none focus:ring-1 focus:ring-white">
+                        </div>
+                    </div>
+
+                    <div class="pt-4 border-t border-zinc-800 text-center">
+                        <span class="text-[10px] text-zinc-500 flex items-center gap-1 justify-center">
+                            <i class="fa-solid fa-lock"></i> Seus dados são criptografados com AES-256
+                        </span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- INTERACTIVE DOCUMENT VISUALIZER MODAL -->
+    <div x-show="activeModal !== null" 
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         @keydown.escape.window="activeModal = null">
+        
+        <div class="bg-zinc-900 border border-zinc-800 w-full max-w-2xl rounded-2xl overflow-hidden flex flex-col max-h-[85vh] shadow-2xl"
+             @click.away="activeModal = null">
+            
+            <div class="px-6 py-4 border-b border-zinc-800 flex justify-between items-center bg-zinc-950">
+                <div class="flex items-center gap-2">
+                    <span class="w-3 h-3 rounded-full bg-emerald-500"></span>
+                    <h3 class="font-bold text-sm text-white" x-text="activeModal === 'pdf' ? 'Visualizador da Imagem de NFSe' : 'Visualizador de XML Fiscal'"></h3>
+                </div>
+                <button @click="activeModal = null" class="text-zinc-400 hover:text-white transition-all">
+                    <i class="fa-solid fa-xmark text-lg"></i>
+                </button>
+            </div>
+
+            <div class="p-6 overflow-y-auto flex-grow bg-zinc-950/40">
+                <template x-if="activeModal === 'pdf' && selectedNotaModal">
+                    <div id="pdf-invoice-container" class="bg-white text-zinc-950 p-6 rounded-lg border border-zinc-300 font-sans shadow-lg max-w-lg mx-auto">
+                        <div class="flex justify-between items-start border-b border-zinc-400 pb-4">
+                            <div>
+                                <h1 class="font-bold text-lg leading-none tracking-tight text-zinc-900">PREFEITURA MUNICIPAL</h1>
+                                <p class="text-xs font-semibold text-zinc-600" x-text="`Prefeitura de ${selectedNotaModal.prefeitura}`"></p>
+                                <p class="text-[10px] text-zinc-500">Secretaria Municipal de Finanças</p>
+                            </div>
+                            <div class="text-right">
+                                <span class="bg-zinc-200 px-2 py-1 rounded text-xs font-mono font-bold" x-text="`NFSe nº ${selectedNotaModal.numero}`"></span>
+                                <p class="text-[9px] text-zinc-500 mt-1" x-text="`Data Emissão: ${selectedNotaModal.data}`"></p>
+                            </div>
+                        </div>
+
+                        <div class="grid grid-cols-2 gap-4 py-4 border-b border-zinc-300 text-xs text-zinc-800">
+                            <div>
+                                <h4 class="font-bold text-[10px] text-zinc-500 tracking-wider uppercase mb-1">PRESTADOR DE SERVIÇOS</h4>
+                                <p class="font-bold text-zinc-950">Agência Vitória Tecnologia Ltda</p>
+                                <p>CNPJ: 41.203.409/0001-92</p>
+                                <p class="text-zinc-600">Cariacica - ES</p>
+                            </div>
+                            <div>
+                                <h4 class="font-bold text-[10px] text-zinc-500 tracking-wider uppercase mb-1">TOMADOR DE SERVIÇOS</h4>
+                                <p class="font-bold text-zinc-950" x-text="selectedNotaModal.cliente"></p>
+                                <p x-text="selectedNotaModal.doc"></p>
+                            </div>
+                        </div>
+
+                        <div class="py-4 border-b border-zinc-300 text-xs">
+                            <h4 class="font-bold text-[10px] text-zinc-500 tracking-wider uppercase mb-2">DISCRIMINAÇÃO DOS SERVIÇOS</h4>
+                            <div class="bg-zinc-50 p-3 rounded text-zinc-700 leading-relaxed text-[11px] border border-zinc-200">
+                                Prestação de serviços de Marketing Digital, consultoria estratégica, SEO, criação de campanhas de tráfego pago de forma integrada, sob responsabilidade do prestador. Ref. fechamento de escopo técnico mensal.
+                            </div>
+                        </div>
+
+                        <div class="py-4 text-xs space-y-2 text-zinc-800">
+                            <div class="flex justify-between border-b border-dashed border-zinc-300 pb-1 font-mono">
+                                <span class="text-zinc-600">Valor Total do Serviço</span>
+                                <span class="font-bold text-sm text-zinc-950" x-text="formatCurrency(selectedNotaModal.valor)"></span>
+                            </div>
+                            <div class="grid grid-cols-3 gap-2 text-center text-[10px]">
+                                <div class="bg-zinc-100 p-2 rounded">
+                                    <p class="text-zinc-500">CNAE</p>
+                                    <p class="font-bold font-mono text-zinc-900" x-text="fiscalSettings.codigoServico"></p>
+                                </div>
+                                <div class="bg-zinc-100 p-2 rounded">
+                                    <p class="text-zinc-500">Alíquota ISS</p>
+                                    <p class="font-bold font-mono text-zinc-900" x-text="fiscalSettings.aliquotaIss"></p>
+                                </div>
+                                <div class="bg-zinc-100 p-2 rounded">
+                                    <p class="text-zinc-500">Valor do ISS</p>
+                                    <p class="font-bold font-mono text-zinc-900" x-text="formatCurrency(selectedNotaModal.valor * parseFloat(fiscalSettings.aliquotaIss.replace(',', '.')) / 100)"></p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+
+                <template x-if="activeModal === 'xml' && selectedNotaModal">
+                    <div id="xml-invoice-container" class="bg-zinc-950 p-5 rounded-xl border border-zinc-800 font-mono text-xs text-zinc-400 overflow-x-auto space-y-1">
+                        <div>&lt;?xml version="1.0" encoding="UTF-8"?&gt;</div>
+                        <div class="text-emerald-400">&lt;EnviarLoteRpsEnvio xmlns="http://www.abrasf.org.br/nfse.xsd"&gt;</div>
+                        <div class="pl-4">&lt;LoteRps Id="lote_1" Versao="2.03"&gt;</div>
+                        <div class="pl-8 text-blue-400">&lt;NumeroLote&gt;1002&lt;/NumeroLote&gt;</div>
+                        <div class="pl-8">&lt;Cnpj&gt;41203409000192&lt;/Cnpj&gt;</div>
+                        <div class="pl-8 text-indigo-400">&lt;InscricaoMunicipal&gt;7234812&lt;/InscricaoMunicipal&gt;</div>
+                        <div class="pl-8">&lt;ListaRps&gt;</div>
+                        <div class="pl-12 text-yellow-500">&lt;Rps&gt;</div>
+                        <div class="pl-16">&lt;InfDeclaracaoPrestacaoServico&gt;</div>
+                        <div class="pl-20 text-emerald-400">&lt;Rps&gt;</div>
+                        <div class="pl-24" x-text="`&lt;Numero&gt;${selectedNotaModal.numero + 1204}&lt;/Numero&gt;`"></div>
+                        <div class="pl-24">&lt;Serie&gt;1&lt;/Serie&gt;</div>
+                        <div class="pl-24">&lt;Tipo&gt;1&lt;/Tipo&gt;</div>
+                        <div class="pl-20 text-emerald-400">&lt;/Rps&gt;</div>
+                        <div class="pl-20">&lt;Servico&gt;</div>
+                        <div class="pl-24" x-text="`&lt;Valores&gt;&lt;ValorServicos&gt;${selectedNotaModal.valor}.00&lt;/ValorServicos&gt;&lt;/Valores&gt;`"></div>
+                        <div class="pl-24" x-text="`&lt;ItemListaServico&gt;${fiscalSettings.codigoServico}&lt;/ItemListaServico&gt;`"></div>
+                        <div class="pl-20">&lt;/Servico&gt;</div>
+                        <div class="pl-20">&lt;Prestador&gt;</div>
+                        <div class="pl-24">&lt;Cnpj&gt;41203409000192&lt;/Cnpj&gt;</div>
+                        <div class="pl-20">&lt;/Prestador&gt;</div>
+                        <div class="pl-20">&lt;Tomador&gt;</div>
+                        <div class="pl-24" x-text="`&lt;RazaoSocial&gt;${selectedNotaModal.cliente}&lt;/RazaoSocial&gt;`"></div>
+                        <div class="pl-20">&lt;/Tomador&gt;</div>
+                        <div class="pl-16">&lt;/InfDeclaracaoPrestacaoServico&gt;</div>
+                        <div class="pl-12 text-yellow-500">&lt;/Rps&gt;</div>
+                        <div class="pl-8">&lt;/ListaRps&gt;</div>
+                        <div class="pl-4">&lt;/LoteRps&gt;</div>
+                        <div class="text-emerald-400">&lt;/EnviarLoteRpsEnvio&gt;</div>
+                    </div>
+                </template>
+            </div>
+
+            <div class="px-6 py-4 border-t border-zinc-800 flex justify-end gap-2 bg-zinc-950 shrink-0">
+                <template x-if="activeModal === 'pdf'">
+                    <div class="flex gap-2">
+                        <button @click="downloadAsImage()" class="bg-zinc-800 text-zinc-100 hover:bg-zinc-700 font-semibold px-4 py-2 rounded-lg text-xs transition-all">
+                            <i class="fa-solid fa-image mr-1"></i> Baixar Imagem (PNG)
+                        </button>
+                        <button @click="downloadSimulatedDoc()" class="bg-white text-zinc-950 font-semibold px-4 py-2 rounded-lg text-xs hover:bg-zinc-200 transition-all">
+                            <i class="fa-solid fa-file-pdf mr-1"></i> Baixar PDF
+                        </button>
+                    </div>
+                </template>
+                <template x-if="activeModal === 'xml'">
+                    <button @click="downloadSimulatedDoc()" class="bg-white text-zinc-950 font-semibold px-4 py-2 rounded-lg text-xs hover:bg-zinc-200 transition-all">
+                        <i class="fa-solid fa-code mr-1"></i> Baixar XML
+                    </button>
+                </template>
+            </div>
+
+        </div>
+    </div>
+
+    <script src="js/app.js"></script>
+</body>
+</html>
